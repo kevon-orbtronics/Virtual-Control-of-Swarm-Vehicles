@@ -4,3 +4,4 @@ av
 picamera2
 gpiozero
 numpy
+pyserial
