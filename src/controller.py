@@ -14,8 +14,6 @@ import serial
 
 import numpy as np
 
-from vision import WeedDetector
-
 from aiohttp import web
 from aiortc import (
     RTCPeerConnection,
@@ -379,6 +377,7 @@ INDEX_HTML = """
       <h3>Navigation</h3>
       <div class="trow"><span class="tlabel">Dist</span><span class="tval" id="nav-dist">0.00 ft</span></div>
       <div class="trow"><span class="tlabel">Target</span><span class="tval" id="nav-target">&#x2014;&#x2014;</span></div>
+      <div class="trow"><span class="tlabel">Arm State</span><span class="tval" id="nav-arm-state">&#x2014;&#x2014;</span></div>
       <div class="trow"><span class="tlabel">Status</span><span class="tval good" id="nav-status">IDLE</span></div>
     </div>
     <div class="box">
@@ -401,9 +400,9 @@ INDEX_HTML = """
 <div class="bottom-bar">
   <span class="section-tag">FWD MOVE</span>
   <div class="move-btns">
-    <button class="mbtn" onclick="moveForward(1)">1 FT</button>
-    <button class="mbtn" onclick="moveForward(3)">3 FT</button>
-    <button class="mbtn" onclick="moveForward(10)">10 FT</button>
+    <button class="mbtn" onclick="move(1)">1 FT</button>
+    <button class="mbtn" onclick="move(3)">3 FT</button>
+    <button class="mbtn" onclick="move(10)">10 FT</button>
   </div>
   <div class="divider"></div>
   <div class="slider-wrap">
@@ -415,11 +414,11 @@ INDEX_HTML = """
            oninput="onPanChanged(this.value)">
   </div>
   <div class="move-btns">
-    <button class="mbtn" onclick="moveForward(3)">HOME</button>
-    <button class="mbtn" onclick="moveForward(10)">BOTTOM LEFT</button>
-    <button class="mbtn" onclick="moveForward(30)">BOTTOM RIGHT</button>
-    <button class="mbtn" onclick="moveForward(10)">TOP LEFT</button>
-    <button class="mbtn" onclick="moveForward(30)">TOP RIGHT</button
+    <button class="mbtn" onclick="changeArmState('HOME')">HOME</button>
+    <button class="mbtn" onclick="changeArmState('BOTTOM LEFT')">BOTTOM LEFT</button>
+    <button class="mbtn" onclick="changeArmState('BOTTOM RIGHT')">BOTTOM RIGHT</button>
+    <button class="mbtn" onclick="changeArmState('TOP LEFT')">TOP LEFT</button>
+    <button class="mbtn" onclick="changeArmState('TOP RIGHT')">TOP RIGHT</button>
   </div>
 </div>
 
@@ -461,7 +460,7 @@ function getPanPosition() { return panValue; }
 // ── Move forward buttons ─────────────────────────────────────
 let totalDist = 0;
 
-function moveForward(feet) {
+function move(feet) {
   totalDist += feet;
   document.getElementById("nav-dist").textContent   = totalDist.toFixed(2) + " ft";
   document.getElementById("nav-target").textContent = feet + " ft";
@@ -480,6 +479,24 @@ function moveForward(feet) {
     statusEl.textContent = "ERR";
     statusEl.style.color = "#ff4444";
     addLog("ERR: no response");
+  });
+}
+
+let armCode = 0;
+function changeArmState(state) {
+  document.getElementById("nav-arm-state").textContent = state;
+  addLog("ARM STATE: " + state);
+  switch(state) {
+    case "HOME": armCode = 0; break;
+    case "BOTTOM LEFT": armCode = 1; break;
+    case "BOTTOM RIGHT": armCode = 2; break;
+    case "TOP LEFT": armCode = 3; break;
+    case "TOP RIGHT": armCode = 4; break;
+    default: armCode = 0;
+  }
+  fetch("/command", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ type: "arm_state", value: state, code: armCode })
   });
 }
 
@@ -550,7 +567,6 @@ setInterval(pollDetections, 500);
 # CV PIPELINE STATE
 # ==========================================================
 
-detector = WeedDetector()
 _latest_annotated_frame: np.ndarray | None = None
 _frame_lock = threading.Lock()
 detection_state: dict = {"weeds": 0, "crops": 0, "alert": False, "detections": []}
