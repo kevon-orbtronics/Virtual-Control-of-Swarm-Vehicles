@@ -470,7 +470,7 @@ function move(feet) {
   addLog("MOVE FWD " + feet + "ft @ " + panValue + "°");
   fetch("/command", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ type: "move_forward", feet: feet, pan: panValue })
+    body: JSON.stringify({ type: "move", feet: feet, pan: panValue })
   }).then(r => r.json()).then(() => {
     statusEl.textContent = "IDLE";
     statusEl.style.color = "#33ff88";
@@ -600,6 +600,47 @@ class CameraVideoTrack(VideoStreamTrack):
         video_frame.pts, video_frame.time_base = pts, time_base
         return video_frame
 
+class AgroBot:
+    FEET_TO_LOOP_COUNT = 10  # Example conversion factor; adjust as needed
+    SPEED = 20
+
+    def __init__(self):
+        self.speed = 0
+        self.angle_rate = 64 # default to straight
+        self.pan_position = 90
+        self.arm_state = 0
+        self.loop_count = 0
+        self.end_loop_count = 0
+        self.feet = 1
+    
+    def set_drive_params(self, feet: int):
+        self.feet = feet
+        self.end_loop_count = self.loop_count + int(feet * self.FEET_TO_LOOP_COUNT)
+
+    def set_pan_position(self, pan: int):
+        self.pan_position = pan
+    
+    def set_arm_state(self, state: int):
+        self.arm_state = state
+    
+    def send_command(self):
+      # The raspberry pi pico expects commands in the format: "W:speed,angle_rate,camera_pan,arm_state"
+        command = f"W:{self.speed},{self.angle_rate},{self.pan_position},{self.arm_state}\n"
+        if uno_serial:
+            uno_serial.write(command.encode("utf-8"))
+            uno_serial.flush()
+
+    async def loop(self):
+        while True:
+            if self.loop_count >= self.end_loop_count:
+                self.speed = 0
+                self.angle_rate = 64  # straight
+            else:
+                self.speed = self.SPEED
+                self.angle_rate = (self.pan_position - 90)  / self.feet + 64 # angle change per foot of movement, based on the camera pan position
+            self.send_command()
+            await asyncio.sleep(0.2)  # Send command every 200ms
+            self.loop_count += 1
 
 async def offer(request):
     params = await request.json()
@@ -632,21 +673,21 @@ async def offer(request):
 async def index(request):
     return web.Response(text=INDEX_HTML, content_type="text/html")
 
-
+bot = AgroBot()
 async def command(request):
     data = await request.json()
     cmd_type = data.get("type")
-    if cmd_type == "move_forward" and uno_serial:
+    if cmd_type == "move" and uno_serial:
         feet = data.get("feet", 0)
         pan = data.get("pan", 50)
-        msg = f"M:{feet},{pan}\n"
-        uno_serial.write(msg.encode("utf-8"))
-        uno_serial.flush()
+        bot.set_drive_params(feet)
+        bot.set_pan_position(pan)
     elif cmd_type == "pan" and uno_serial:
         value = data.get("value", 50)
-        msg = f"T:{value}\n"
-        uno_serial.write(msg.encode("utf-8"))
-        uno_serial.flush()
+        bot.set_arm_state(value)
+    elif cmd_type == "arm_state" and uno_serial:
+        value = data.get("code", 0)
+        bot.set_arm_state(value)
     return web.Response(
         content_type="application/json", text=json.dumps({"status": "ok"})
     )
@@ -701,84 +742,23 @@ async def vision_loop():
         await asyncio.sleep(0)
 
 
-def send_wheel_speeds_serial(left_speed: int, right_speed: int):
-    """Sends target speeds to the Arduino Uno over USB."""
-    if uno_serial:
-        command = f"W:{left_speed},{right_speed}\n"
-        uno_serial.write(command.encode("utf-8"))
-        # Ensure it flushes to the OS immediately
-        uno_serial.flush()
 
 
-async def control_with_keyboard():
-    global terminal_settings
-    print("Use arrow keys to control the robot. Press q or Ctrl-C to quit.\r")
-    terminal_settings = _set_terminal_raw_mode()
-    key_timestamps: dict[str, float] = {}
-    loop = asyncio.get_running_loop()
-
-    # --- FIX 1: Track the last sent speeds ---
-    last_left = -1
-    last_right = -1
-
-    try:
-        while True:
-            # Drop the timeout to 0.05 for tighter responsiveness
-            key = await loop.run_in_executor(None, _read_keypress, 0.05)
-            now = time.monotonic()
-
-            if key in {"QUIT", "CTRL_C"}:
-                loop.create_task(shutdown_server())
-                break
-
-            if key:
-                if key.startswith("SHIFT_"):
-                    key_timestamps["SHIFT"] = now
-                    key_timestamps[key[len("SHIFT_") :]] = now
-                elif key in {"UP", "DOWN", "LEFT", "RIGHT"}:
-                    key_timestamps[key] = now
-
-            # Remove released keys
-            key_timestamps = {
-                k: ts for k, ts in key_timestamps.items() if now - ts <= 0.25
-            }
-            speeds = _compute_wheel_speeds(set(key_timestamps))
-
-            # Determine current target speeds
-            current_left, current_right = speeds if speeds else (0, 0)
-
-            # --- FIX 2: Only send data if the speeds actually changed! ---
-            if current_left != last_left or current_right != last_right:
-                # --- FIX 3: Run the write in an executor so it never blocks WebRTC ---
-                await loop.run_in_executor(
-                    None, send_wheel_speeds_serial, current_left, current_right
-                )
-                last_left = current_left
-                last_right = current_right
-
-            # --- FIX 4: Small sleep prevents CPU spiking ---
-            await asyncio.sleep(0.01)
-
-    finally:
-        if terminal_settings:
-            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, terminal_settings)
-
-
-async def read_from_uno():
-    """Background task to print any data the Arduino sends back to the Pi."""
+async def read_from_pico():
+    """Background task to print any data the Pi Pico sends back to the Pi."""
     loop = asyncio.get_running_loop()
     while True:
         if uno_serial and uno_serial.in_waiting > 0:
             # Read non-blocking
             data = await loop.run_in_executor(None, uno_serial.readline)
             if data:
-                print(f"UNO says: {data.decode('utf-8').strip()}\r")
+                print(f"Pico says: {data.decode('utf-8').strip()}\r")
         await asyncio.sleep(0.01)
 
 
 async def start_background_tasks(app):
-    background_tasks.append(asyncio.create_task(control_with_keyboard()))
-    background_tasks.append(asyncio.create_task(read_from_uno()))
+    background_tasks.append(asyncio.create_task(bot.loop()))
+    background_tasks.append(asyncio.create_task(read_from_pico()))
     background_tasks.append(asyncio.create_task(vision_loop()))
 
 
