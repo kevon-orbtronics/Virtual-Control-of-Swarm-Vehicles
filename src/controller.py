@@ -33,13 +33,13 @@ SERIAL_PORT = "/dev/ttyACM0"
 BAUD_RATE = 115200
 
 try:
-    uno_serial = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=0)
+    pico_serial = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=0)
     # CRITICAL: Arduino Unos reset when serial opens. We must wait 2 seconds.
-    print("Opening serial... waiting 2 seconds for Arduino to reboot.")
+    print("Opening serial... waiting 2 seconds for Pi Pico to reboot.")
     time.sleep(2)
 except serial.SerialException:
-    print(f"Error opening Serial Port {SERIAL_PORT}. Is the Uno plugged in?")
-    uno_serial = None
+    print(f"Error opening Serial Port {SERIAL_PORT}. Is the Pi Pico plugged in?")
+    pico_serial = None
 
 
 # ==========================================================
@@ -616,6 +616,7 @@ class AgroBot:
     def set_drive_params(self, feet: int):
         self.feet = feet
         self.end_loop_count = self.loop_count + int(feet * self.FEET_TO_LOOP_COUNT)
+        print(f"Drive params set: feet={feet}, end_loop_count={self.end_loop_count}")
 
     def set_pan_position(self, pan: int):
         self.pan_position = pan
@@ -626,9 +627,10 @@ class AgroBot:
     def send_command(self):
       # The raspberry pi pico expects commands in the format: "W:speed,angle_rate,camera_pan,arm_state"
         command = f"W:{self.speed},{self.angle_rate},{self.pan_position},{self.arm_state}\n"
-        if uno_serial:
-            uno_serial.write(command.encode("utf-8"))
-            uno_serial.flush()
+        print(f"Sending command: {command.strip()}")
+        if pico_serial:
+            pico_serial.write(command.encode("utf-8"))
+            pico_serial.flush()
 
     async def loop(self):
         while True:
@@ -677,15 +679,15 @@ bot = AgroBot()
 async def command(request):
     data = await request.json()
     cmd_type = data.get("type")
-    if cmd_type == "move" and uno_serial:
+    if cmd_type == "move" and pico_serial:
         feet = data.get("feet", 0)
         pan = data.get("pan", 50)
         bot.set_drive_params(feet)
         bot.set_pan_position(pan)
-    elif cmd_type == "pan" and uno_serial:
+    elif cmd_type == "pan" and pico_serial:
         value = data.get("value", 50)
         bot.set_arm_state(value)
-    elif cmd_type == "arm_state" and uno_serial:
+    elif cmd_type == "arm_state" and pico_serial:
         value = data.get("code", 0)
         bot.set_arm_state(value)
     return web.Response(
@@ -748,9 +750,9 @@ async def read_from_pico():
     """Background task to print any data the Pi Pico sends back to the Pi."""
     loop = asyncio.get_running_loop()
     while True:
-        if uno_serial and uno_serial.in_waiting > 0:
+        if pico_serial and pico_serial.in_waiting > 0:
             # Read non-blocking
-            data = await loop.run_in_executor(None, uno_serial.readline)
+            data = await loop.run_in_executor(None, pico_serial.readline)
             if data:
                 print(f"Pico says: {data.decode('utf-8').strip()}\r")
         await asyncio.sleep(0.01)
@@ -767,8 +769,8 @@ async def cleanup_background_tasks(app):
         termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, terminal_settings)
     for task in background_tasks:
         task.cancel()
-    if uno_serial:
-        uno_serial.close()
+    if pico_serial:
+        pico_serial.close()
     await asyncio.gather(*[pc.close() for pc in pcs])
     pcs.clear()
 
