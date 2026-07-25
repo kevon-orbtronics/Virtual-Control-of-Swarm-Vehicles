@@ -5,3 +5,4 @@ picamera2
 gpiozero
 numpy
 pyserial
+opencv-python
