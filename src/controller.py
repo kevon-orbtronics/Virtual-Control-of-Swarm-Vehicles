@@ -288,7 +288,7 @@ INDEX_HTML = """
     .mbtn:hover { background:#e0a030; color:#07070f; box-shadow:0 0 12px rgba(224,160,48,.5); }
     .mbtn:active { transform:scale(.95); }
 
-    /* throttle slider */
+    /* pan slider */
     .slider-wrap { flex:1; display:flex; flex-direction:column; gap:5px; }
     .slider-head { display:flex; justify-content:space-between; font-size:.65rem; letter-spacing:2px; }
     .slider-val { color:#44aaff; font-weight:bold; }
@@ -333,7 +333,7 @@ INDEX_HTML = """
   <div class="side-panel">
     <div class="box">
       <h3>Telemetry</h3>
-      <div class="trow"><span class="tlabel">Throttle</span><span class="tval active" id="t-throttle">50%</span></div>
+      <div class="trow"><span class="tlabel">pan</span><span class="tval active" id="t-pan">50%</span></div>
       <div class="trow"><span class="tlabel">L Motor</span><span class="tval" id="t-left">0</span></div>
       <div class="trow"><span class="tlabel">R Motor</span><span class="tval" id="t-right">0</span></div>
       <div class="trow"><span class="tlabel">Signal</span><span class="tval good">NOMINAL</span></div>
@@ -401,18 +401,25 @@ INDEX_HTML = """
 <div class="bottom-bar">
   <span class="section-tag">FWD MOVE</span>
   <div class="move-btns">
+    <button class="mbtn" onclick="moveForward(1)">1 FT</button>
     <button class="mbtn" onclick="moveForward(3)">3 FT</button>
     <button class="mbtn" onclick="moveForward(10)">10 FT</button>
-    <button class="mbtn" onclick="moveForward(30)">30 FT</button>
   </div>
   <div class="divider"></div>
   <div class="slider-wrap">
     <div class="slider-head">
-      <span>SPEED THROTTLE</span>
-      <span class="slider-val" id="slider-label">50%</span>
+      <span>PAN POSITION</span>
+      <span class="slider-val" id="slider-label">90°</span>
     </div>
-    <input type="range" id="throttle" min="0" max="100" value="50"
-           oninput="onThrottle(this.value)">
+    <input type="range" id="pan" min="0" max="180" value="90"
+           oninput="onPanChanged(this.value)">
+  </div>
+  <div class="move-btns">
+    <button class="mbtn" onclick="moveForward(3)">HOME</button>
+    <button class="mbtn" onclick="moveForward(10)">BOTTOM LEFT</button>
+    <button class="mbtn" onclick="moveForward(30)">BOTTOM RIGHT</button>
+    <button class="mbtn" onclick="moveForward(10)">TOP LEFT</button>
+    <button class="mbtn" onclick="moveForward(30)">TOP RIGHT</button
   </div>
 </div>
 
@@ -435,21 +442,21 @@ pc.onconnectionstatechange = () => {
   await pc.setRemoteDescription(await res.json());
 })();
 
-// ── Throttle slider ─────────────────────────────────────────
-let throttleValue = 50;
+// ── Pan slider ──────────────────────────────────────────────
+let panValue = 90;
 
-function onThrottle(val) {
-  throttleValue = parseInt(val);
-  document.getElementById("slider-label").textContent = throttleValue + "%";
-  document.getElementById("t-throttle").textContent  = throttleValue + "%";
+function onPanChanged(val) {
+  panValue = parseInt(val);
+  document.getElementById("slider-label").textContent = panValue + "°";
+  document.getElementById("t-pan").textContent  = panValue + "°";
   fetch("/command", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ type: "throttle", value: throttleValue })
+    body: JSON.stringify({ type: "pan", value: panValue })
   });
 }
 
-/** Call this from the console to read the current throttle position */
-function getThrottle() { return throttleValue; }
+/** Call this from the console to read the current pan position */
+function getPanPosition() { return panValue; }
 
 // ── Move forward buttons ─────────────────────────────────────
 let totalDist = 0;
@@ -461,10 +468,10 @@ function moveForward(feet) {
   const statusEl = document.getElementById("nav-status");
   statusEl.textContent = "MOVING";
   statusEl.style.color = "#e0a030";
-  addLog("MOVE FWD " + feet + "ft @ " + throttleValue + "%");
+  addLog("MOVE FWD " + feet + "ft @ " + panValue + "°");
   fetch("/command", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ type: "move_forward", feet: feet, throttle: throttleValue })
+    body: JSON.stringify({ type: "move_forward", feet: feet, pan: panValue })
   }).then(r => r.json()).then(() => {
     statusEl.textContent = "IDLE";
     statusEl.style.color = "#33ff88";
@@ -615,11 +622,11 @@ async def command(request):
     cmd_type = data.get("type")
     if cmd_type == "move_forward" and uno_serial:
         feet = data.get("feet", 0)
-        throttle = data.get("throttle", 50)
-        msg = f"M:{feet},{throttle}\n"
+        pan = data.get("pan", 50)
+        msg = f"M:{feet},{pan}\n"
         uno_serial.write(msg.encode("utf-8"))
         uno_serial.flush()
-    elif cmd_type == "throttle" and uno_serial:
+    elif cmd_type == "pan" and uno_serial:
         value = data.get("value", 50)
         msg = f"T:{value}\n"
         uno_serial.write(msg.encode("utf-8"))
