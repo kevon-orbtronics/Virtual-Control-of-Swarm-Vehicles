@@ -686,7 +686,7 @@ async def command(request):
         bot.set_pan_position(pan)
     elif cmd_type == "pan" and pico_serial:
         value = data.get("value", 50)
-        bot.set_arm_state(value)
+        bot.set_pan_position(value)
     elif cmd_type == "arm_state" and pico_serial:
         value = data.get("code", 0)
         bot.set_arm_state(value)
