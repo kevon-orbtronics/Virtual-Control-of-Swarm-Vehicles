@@ -619,7 +619,7 @@ class AgroBot:
         print(f"Drive params set: feet={feet}, end_loop_count={self.end_loop_count}")
 
     def set_pan_position(self, pan: int):
-        self.pan_position = pan
+        self.pan_position = 180 - pan
     
     def set_arm_state(self, state: int):
         self.arm_state = state
@@ -627,7 +627,7 @@ class AgroBot:
     def send_command(self):
       # The raspberry pi pico expects commands in the format: "W:speed,angle_rate,camera_pan,arm_state"
         command = f"W:{self.speed},{self.angle_rate},{self.pan_position},{self.arm_state}\n"
-        print(f"Sending command: {command.strip()}")
+        #print(f"Sending command: {command.strip()}")
         if pico_serial:
             pico_serial.write(command.encode("utf-8"))
             pico_serial.flush()
@@ -639,7 +639,7 @@ class AgroBot:
                 self.angle_rate = 64  # straight
             else:
                 self.speed = self.SPEED
-                self.angle_rate = (self.pan_position - 90)  / self.feet + 64 # angle change per foot of movement, based on the camera pan position
+                self.angle_rate = int((90 - self.pan_position)  / self.feet + 64) # angle change per foot of movement, based on the camera pan position
             self.send_command()
             await asyncio.sleep(0.2)  # Send command every 200ms
             self.loop_count += 1
