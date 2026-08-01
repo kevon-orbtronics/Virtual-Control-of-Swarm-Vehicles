@@ -1,8 +1,15 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.MotorControlAlgorithm;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.MotorControlAlgorithm;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -99,12 +106,13 @@ public class Master_Bus extends LinearOpMode {
     private DcMotorEx rightMiddle;
     private DcMotorEx leftBack;
     private DcMotorEx rightBack;
+    private DcMotor pump;
     
     private double speed          = 0;// in feet per second
     private double angleRate      = 0; // 1/r
     private int    armState       = 0;
-    private int    prevArmState   = 0;
-    private double tween          = 0.0f;
+    private int    prevArmState   = -1;
+    private double tween          = 1.0f;
     
     // ======= Servos ==========
     private Servo leftFrontServo;
@@ -154,6 +162,7 @@ public class Master_Bus extends LinearOpMode {
         rightMiddle = hardwareMap.get(DcMotorEx.class, "rightMiddle");    
         leftBack    = hardwareMap.get(DcMotorEx.class, "leftBack");
         rightBack   = hardwareMap.get(DcMotorEx.class, "rightBack");
+        pump = hardwareMap.get(DcMotor.class, "pump");
         
         leftFrontServo  = hardwareMap.get(Servo.class, "leftFrontServo");
         rightFrontServo = hardwareMap.get(Servo.class, "rightFrontServo");
@@ -267,6 +276,7 @@ public class Master_Bus extends LinearOpMode {
         rightBack.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         leftMiddle.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         rightMiddle.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        pump.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         
         leftFront.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         rightFront.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
@@ -309,12 +319,12 @@ public class Master_Bus extends LinearOpMode {
     }
     
     private void updateArmParams() {
-        if (armState != prevArmState) {
-            // A new arm state has come in so update set tween back to 0
-            tween = 0.0f;
-            telemetry.addLine("Tween back to 0");
-            telemetry.update();
+        if (armState == prevArmState) {
+            return; // Do nothing if a new armstate hasnt arrived.
         }
+        // A new arm state has come in so update set tween back to 0
+        tween = 0.0f;
+        prevArmState = armState;
         switch (armState) {
             case 0:
                 {
@@ -323,8 +333,7 @@ public class Master_Bus extends LinearOpMode {
                     pitchpos2  = PITCHPRONEPOS2;
                     pitchpos3  = PITCHPRONEPOS3;
                     yawpos2    = YAWPRONEPOS2;
-                    telemetry.addLine("Case 0 Active");
-                    telemetry.update();
+                    pump.setPower(0);
                     break;
                 }
             case 1:
@@ -334,8 +343,7 @@ public class Master_Bus extends LinearOpMode {
                     pitchpos2  = PITCHPRONEPOS2;
                     pitchpos3  = PITCHPRONEPOS3;
                     yawpos2    = 0.5;
-                    telemetry.addLine("Case 1 Active");
-                    telemetry.update();
+                    pump.setPower(0.8);
                     break;
                 }
             case 2:
@@ -345,8 +353,7 @@ public class Master_Bus extends LinearOpMode {
                     pitchpos2  = PITCHPRONEPOS2;
                     pitchpos3  = PITCHPRONEPOS3;
                     yawpos2    = 0.5;
-                    telemetry.addLine("Case 2 Active");
-                    telemetry.update();
+                    pump.setPower(0.8);
                     break;
                 }
             case 3:
@@ -355,9 +362,7 @@ public class Master_Bus extends LinearOpMode {
                     pitchpos1  = PITCHPRONEPOS1 + 0.5;
                     pitchpos2  = PITCHPRONEPOS2 + 0.5;
                     pitchpos3  = PITCHPRONEPOS3;
-                    yawpos2    = 0.5;
-                    telemetry.addLine("Case 3 Active");
-                    telemetry.update();
+                    pump.setPower(0.8);
                     break;
                 }
             case 4:
@@ -366,9 +371,7 @@ public class Master_Bus extends LinearOpMode {
                     pitchpos1  = PITCHPRONEPOS1 + 0.5;
                     pitchpos2  = PITCHPRONEPOS2 + 0.5;
                     pitchpos3  = PITCHPRONEPOS3;
-                    yawpos2    = 0.5;
-                    telemetry.addLine("Case 4 Active");
-                    telemetry.update();
+                    pump.setPower(0.8);
                     break;
                 }
             default:
@@ -378,8 +381,7 @@ public class Master_Bus extends LinearOpMode {
                     pitchpos2  = PITCHPRONEPOS2;
                     pitchpos3  = PITCHPRONEPOS3;
                     yawpos2    = YAWPRONEPOS2;
-                    telemetry.addLine("Default Case Active");
-                    telemetry.update();
+                    pump.setPower(0);
                     break;
                 }
         }
@@ -395,8 +397,6 @@ public class Master_Bus extends LinearOpMode {
             prevpitchpos2    = pitchpos2;
             prevpitchpos3    = pitchpos3;
             prevyawpos2      = yawpos2;
-            prevArmState = armState;
-            armState += 1; // Each time it is done go to another arm position.
             return;
         }
         tween += 0.0025;
@@ -421,7 +421,7 @@ public class Master_Bus extends LinearOpMode {
         } else if (latestData < 256) {
             angleRate = (latestData - 192) * Math.PI / 180.0; // convert to rads
         } else if (latestData < 384) {
-            //armState = latestData - 256;
+            armState = latestData - 256;
         }
         
         // Calculate Velocities based on speed and angle rate

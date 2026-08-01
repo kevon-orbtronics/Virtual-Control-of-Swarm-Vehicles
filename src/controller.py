@@ -601,7 +601,7 @@ class CameraVideoTrack(VideoStreamTrack):
         return video_frame
 
 class AgroBot:
-    FEET_TO_LOOP_COUNT = 10  # Example conversion factor; adjust as needed
+    FEET_TO_LOOP_COUNT = 6.3  # Example conversion factor; adjust as needed
     SPEED = 20
 
     def __init__(self):
@@ -639,7 +639,7 @@ class AgroBot:
                 self.angle_rate = 64  # straight
             else:
                 self.speed = self.SPEED
-                self.angle_rate = int((90 - self.pan_position)  / self.feet + 64) # angle change per foot of movement, based on the camera pan position
+                self.angle_rate = int((self.pan_position - 90)  / self.feet + 64) # angle change per foot of movement, based on the camera pan position
             self.send_command()
             await asyncio.sleep(0.2)  # Send command every 200ms
             self.loop_count += 1
